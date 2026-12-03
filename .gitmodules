@@ -5,7 +5,7 @@
 [submodule "external/pico-sdk"]
 	path = external/pico-sdk
 	url = https://github.com/raspberrypi/pico-sdk.git
-	# pinned to 2.2.0
+	# pinned to 2.3.0
 [submodule "external/BME68x_SensorAPI"]
 	path = external/BME68x_SensorAPI
 	url = https://github.com/boschsensortec/BME68x_SensorAPI
@@ -13,3 +13,7 @@
 [submodule "external/experiment-helpers"]
 	path = external/experiment-helpers
 	url = git@github.com:antoineomond/power-levels-experiment-helpers.git
+[submodule "external/pico-extras"]
+	path = external/pico-extras
+	url = https://github.com/raspberrypi/pico-extras.git
+	# pinned to 2.3.0

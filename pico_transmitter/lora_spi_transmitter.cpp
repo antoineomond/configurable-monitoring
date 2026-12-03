@@ -22,6 +22,15 @@
 #include "hal/RPiPico/PicoHal.h"
 
 #include "bme68x.h"
+#include "target_configuration.h"
+
+#define ROSC_MAX_DIVIDER 30
+#define ROSC_MIN_RANGE ROSC_CTRL_FREQ_RANGE_VALUE_LOW
+#define ROSC_MIN_DRIVE_STRENGTH 0x0000
+#define ROSC_MAX_DRIVE_STRENGTH 0x7777
+#define ROSC_DEFAULT_DIVIDER 8
+#define ROSC_DEFAULT_RANGE ROSC_MIN_RANGE
+#define ROSC_DEFAULT_DRIVE_STRENGTH ROSC_MIN_DRIVE_STRENGTH
 
 /*
  Wiring (Pico 2 GPIO numbers, same as the previous sx126x_driver setup:
@@ -253,14 +262,16 @@ int8_t read_bme_measurements(int32_t measurements[NB_MEASUREMENTS]) {
 }
 
 int main() {
-	stdio_init_all();
-	sleep_ms(1000); // leave time for the USB serial to come up
+	// stdio_init_all();
+	// sleep_ms(1000); // leave time for the USB serial to come up
 
-	printf("[BME680] Initializing ... ");
+	switch_configuration_from_parameter(&(config){ROSC, 0, 0, 0, ROSC_MAX_DIVIDER, ROSC_MIN_RANGE, ROSC_MIN_DRIVE_STRENGTH, ROSC_MIN_DRIVE_STRENGTH, 0, VREG_VOLTAGE_0_85, true});
+	
+	// printf("[BME680] Initializing ... ");
 	if(bme_setup() != BME68X_OK) {
 		return 1;
 	}
-	printf("success!\n");
+	// printf("success!\n");
 
 	// Settings applied by begin(): reset, packet type LoRa, TCXO, DIO2 RF switch
 	radio.tcxoVoltage = LORA_TCXO_VOLTAGE;
@@ -272,9 +283,9 @@ int main() {
 	cfg.syncWord        = LORA_SYNCWORD;
 	cfg.power           = TX_OUTPUT_POWER_DBM;
 	cfg.preambleLength  = LORA_PREAMBLE_LENGTH;
-	printf("[SX1262] Initializing ... ");
+	// printf("[SX1262] Initializing ... ");
 	CHECK_RADIOLIB(radio.begin(cfg), "begin");
-	printf("success!\n");
+	// printf("success!\n");
 
 	// Same sequence as sx1262_lora_init() in common.c
 	CHECK_RADIOLIB(radio.standby(RADIOLIB_SX126X_STANDBY_RC), "standby");
@@ -310,11 +321,11 @@ int main() {
 		int16_t state = radio.transmit(buffer, PAYLOAD_LENGTH);
 		if(state == RADIOLIB_ERR_NONE) {
 			nb_msg_sent += 1;
-			printf("sent %.2f C, %.2f %%, %.2f hPa, %.2f ohm, msg_sent: %lu\n",
-			       measurements[0] / 100.0, measurements[1] / 100.0, measurements[2] / 100.0,
-			       measurements[3] / 100.0, (unsigned long)nb_msg_sent);
+			// printf("sent %.2f C, %.2f %%, %.2f hPa, %.2f ohm, msg_sent: %lu\n",
+			//        measurements[0] / 100.0, measurements[1] / 100.0, measurements[2] / 100.0,
+			//        measurements[3] / 100.0, (unsigned long)nb_msg_sent);
 		} else {
-			printf("transmit failed, code %d\n", state);
+			// printf("transmit failed, code %d\n", state);
 		}
 		hal->delay(TX_PERIOD_MS);
 	}

@@ -11,7 +11,7 @@ On the Pi Zero (tested on Raspbian Bookworm), assuming the repo has been cloned 
 
 ## LoRa transmitter on Pico 2
 ### Install picotool
-The picotool version should be 2.1.1 as specified by the 2.2.0 version of the pico-sdk. Install latest 2.1.1 version: `https://github.com/raspberrypi/pico-sdk-tools/releases/download/v2.1.1-3/picotool-2.1.1-x86_64-lin.tar.gz` (if on another platform than Linux choose the corresponding binary).
+The picotool version should be 2.3.0 as specified by the 2.2.0 version of the pico-sdk. Install latest 2.3.0 version: `https://github.com/raspberrypi/pico-sdk-tools/releases/download/v2.3.0-1/picotool-2.3.0-x86_64-lin.tar.gz` (if on another platform than Linux choose the corresponding binary). Then add the `picotool` folder from the extracted tar to your PATH.
 
 ### Compile and flash
 On the host, assuming cmake is installed:
@@ -23,7 +23,7 @@ Get the serial number of the connected Pico 2 in bootsel (idSerial):
 - `export SERIAL_NUMBER=<idSerial>`
 
 Flash (replace picotool by where you installed it on the machine):
-- `sudo ~/.local/bin/picotool-2.1.1-x86_64-lin/picotool/picotool load --ser $SERIAL_NUMBER -f -x lora_spi_transmitter.uf2`
+- `sudo <picotool_path>/picotool load --ser $SERIAL_NUMBER -f -x lora_spi_transmitter.uf2`
 
 # Hardware
 - Radio: SX1262

@@ -53,7 +53,7 @@
 #define LORA_SPI_PORT spi0
 #endif
 #ifndef LORA_SPI_SPEED_HZ
-#define LORA_SPI_SPEED_HZ 2000000
+#define LORA_SPI_SPEED_HZ 500000
 #endif
 #ifndef LORA_MISO_PIN
 #define LORA_MISO_PIN 16
@@ -148,7 +148,7 @@
 #define NB_MEASUREMENTS 4 // temperature, humidity, pressure, gas
 #define PAYLOAD_LENGTH (4 * NB_MEASUREMENTS)
 #ifndef TX_PERIOD_MS
-#define TX_PERIOD_MS 1000
+#define TX_PERIOD_MS 10000
 #endif
 
 #define CHECK_RADIOLIB(fc, fname)                                    \
@@ -265,7 +265,10 @@ int main() {
 	// stdio_init_all();
 	// sleep_ms(1000); // leave time for the USB serial to come up
 
-	switch_configuration_from_parameter(&(config){ROSC, 0, 0, 0, ROSC_MAX_DIVIDER, ROSC_MIN_RANGE, ROSC_MIN_DRIVE_STRENGTH, ROSC_MIN_DRIVE_STRENGTH, 0, VREG_VOLTAGE_0_85, true});
+	vreg_disable_voltage_limit();
+	powman_clear_bits(&powman_hw->bod, 0x000001f1);
+	const config target_config = {ROSC, 0, 0, 0, ROSC_MAX_DIVIDER, ROSC_MIN_RANGE, ROSC_MIN_DRIVE_STRENGTH, ROSC_MIN_DRIVE_STRENGTH, 0, VREG_VOLTAGE_0_85, true};
+	switch_configuration_from_parameter(&target_config);
 	
 	// printf("[BME680] Initializing ... ");
 	if(bme_setup() != BME68X_OK) {

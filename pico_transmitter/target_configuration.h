@@ -8,6 +8,7 @@
 #include "hardware/watchdog.h"
 #include "hardware/clocks.h"
 #include "hardware/rosc.h"
+#include "hardware/rosc_extra.h"
 
 enum CLOCK_SOURCE {
 	PLL_SYS, XOSC, ROSC, LPOSC
@@ -151,6 +152,8 @@ static inline uint set_clock_source_rosc(uint div, uint range, uint freqa, uint 
 	}
 	TIME_RATE = ((float)clk_src_freq/(float)MHZ)/(float)divider; // clk_ref takes clock_freq/MHz as reference to compute time, trimming all remaining KHz. This leads to incorrect time tracking  
 	xosc_disable();
+	clock_set_reported_hz(clk_sys, clk_src_freq);
+	clock_set_reported_hz(clk_peri, clk_src_freq);
 	return clk_src_freq;
 }
 
@@ -170,7 +173,7 @@ static inline uint switch_configuration_from_parameter(const struct config* conf
 	// pll must be deactivated to reach vreg outputs below 0.9V
 	set_clock_source_xosc();
 	sleep_ms(100);
-	vreg_set_voltage(config->vreg_output);
+	vreg_set_voltage((enum vreg_voltage)config->vreg_output);
 	sleep_ms(100);
 	
 	uint clk_src_freq;

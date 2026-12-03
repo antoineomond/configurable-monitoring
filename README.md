@@ -3,11 +3,16 @@
 - `git submodules update --init`
 
 ## LoRa receiver on Pi Zero W
+### Compilation and deployment on the Pi Zero
 On the Pi Zero (tested on Raspbian Bookworm), assuming the repo has been cloned there and cmake is installed:
 - `sudo raspi-config nonint do_spi 0`
-- `cd rpi_receiver && mkdir -p build && cd build`
-- `cmake .. && make -j4`
+- `cd rpi_receiver && mkdir -p build && cd build && cmake .. && make -j`
 - `./lora_spi_receiver`
+
+### Push to remote server
+`stdbuf -oL -eL ./rpi_receiver/build/lora_spi_receiver | ./ship-lines.sh <server> /var/log/samples.log`
+
+Use stdbuf -oL -eL to prevent the process from retaining its output when piped to the `ship-lines.sh` script.
 
 ## LoRa transmitter on Pico 2
 ### Install picotool
@@ -25,6 +30,12 @@ Get the serial number of the connected Pico 2 in bootsel (idSerial):
 Flash (replace picotool by where you installed it on the machine):
 - `sudo <picotool_path>/picotool load --ser $SERIAL_NUMBER -f -x lora_spi_transmitter.uf2`
 
+### CSV format
+`temperature,humidity,pressure,gas,sample,len,rssi,snr`
+
+## Data visualisation on the remote server
+Copy `app.R` on the remote server. On the remote server, install R. Install the R packages shiny and ggplot2. Launch the server like this: `CSV_FILE=/var/log/samples.log Rscript -e 'shiny::runApp("app.R", host="0.0.0.0", port=8080)'`
+
 # Hardware
 - Radio: SX1262
 - Receiver: Pi Zero W (connected to an SX1262)
@@ -36,3 +47,4 @@ Flash (replace picotool by where you installed it on the machine):
 - The humidity is shown as percentage. Blow on the sensor to check if humidity has a bump
 - The pressure is shown in hectopascal. Get the atmospheric pressure of your city to check the result
 - The gas sensor shows the resistance in Ohm and takes 30 minutes to stabilize (https://learn.adafruit.com/adafruit-bme680-humidity-temperature-barometic-pressure-voc-gas?view=all). Higher concentrations of VOC will make the resistance lower.
+

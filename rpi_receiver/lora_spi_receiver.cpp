@@ -4,12 +4,15 @@
  The sender is pico_transmitter/lora_spi_transmitter.cpp (Pico 2 + SX1262).
  Both ends must use the same radio settings below.
 
- The payload is a sequence of 4-byte little-endian integers:
-   temperature (C), humidity (%), pressure (hPa), gas resistance (ohm, 0 if invalid):
-     the BME680 measurements, signed, in hundredths (value / 100.0)
-   ROSC frequency (Hz): unsigned
+ The payload is a sequence of 4-byte little-endian integers, described in
+ payload_fields below (see the sender for their meaning).
  Each packet is printed as one CSV line, without header:
-   temperature,humidity,pressure,gas,rosc_freq_hz,msg_received,len,rssi,snr
+   temperature,humidity,pressure,gas,rosc_freq_hz,sequence_number,tx_failures,
+   boot_count,reset_reason,msg_received,len,rssi,snr
+ where msg_received counts the packets received since the receiver started.
+ Packets lost over the air show as gaps in sequence_number not explained by an
+ increase of tx_failures; a reboot of the sender shows as sequence_number going
+ back to 0, with boot_count increased unless POWMAN was reset (power-on...).
 */
 
 #include <stdio.h>
@@ -89,8 +92,26 @@
 #ifndef MAX_PAYLOAD_LENGTH
 #define MAX_PAYLOAD_LENGTH 255
 #endif
-#define NB_MEASUREMENTS 4 // temperature, humidity, pressure, gas
-#define NB_FIELDS (NB_MEASUREMENTS + 1) // + ROSC frequency
+// How each 4-byte field of the payload is printed
+enum field_format {
+	FMT_HUNDREDTHS, // signed, value / 100.0
+	FMT_UNSIGNED,
+	FMT_HEX,        // unsigned, bit field
+};
+
+// Fields of the payload, in the order of the sender's enum payload_field
+const field_format payload_fields[] = {
+	FMT_HUNDREDTHS, // temperature (C)
+	FMT_HUNDREDTHS, // humidity (%)
+	FMT_HUNDREDTHS, // pressure (hPa)
+	FMT_HUNDREDTHS, // gas resistance (ohm)
+	FMT_UNSIGNED,   // ROSC frequency (Hz)
+	FMT_UNSIGNED,   // sequence number
+	FMT_UNSIGNED,   // transmit failures
+	FMT_UNSIGNED,   // boot count
+	FMT_HEX,        // reset reason (POWMAN CHIP_RESET HAD_* bits)
+};
+#define NB_FIELDS (sizeof(payload_fields) / sizeof(payload_fields[0]))
 #define PAYLOAD_LENGTH (4 * NB_FIELDS)
 
 #ifndef POLL_PERIOD_MS
@@ -164,12 +185,16 @@ int main() {
 				nb_msg_received += 1;
 				if(len != PAYLOAD_LENGTH) {
 					// e.g. an older sender or a corrupted packet (the CRC is disabled)
-					fprintf(stderr, "unexpected payload length %zu, expected %d\n", len, PAYLOAD_LENGTH);
+					fprintf(stderr, "unexpected payload length %zu, expected %zu\n", len, PAYLOAD_LENGTH);
 				} else {
-					for(int i = 0; i < NB_MEASUREMENTS; i += 1) {
-						printf("%.2f,", (int32_t)get_le32(&buffer[4 * i]) / 100.0);
+					for(size_t i = 0; i < NB_FIELDS; i += 1) {
+						uint32_t value = get_le32(&buffer[4 * i]);
+						switch(payload_fields[i]) {
+							case FMT_HUNDREDTHS: printf("%.2f,", (int32_t)value / 100.0); break;
+							case FMT_UNSIGNED:   printf("%" PRIu32 ",", value); break;
+							case FMT_HEX:        printf("0x%08" PRIx32 ",", value); break;
+						}
 					}
-					printf("%" PRIu32 ",", get_le32(&buffer[4 * NB_MEASUREMENTS]));
 					printf("%" PRIu32 ",len=%zu,rssi=%.1f,snr=%.1f\n",
 					       nb_msg_received, len, radio.getRSSI(), radio.getSNR());
 				}

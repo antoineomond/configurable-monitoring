@@ -6,10 +6,16 @@
  The receiver is rpi_receiver/lora_spi_receiver.cpp (Pi Zero W). Both ends
  must use the same radio settings below.
 
- The payload is a sequence of 4-byte little-endian integers, decoded by the receiver:
+ The payload is a sequence of 4-byte little-endian integers, decoded by the receiver
+ (fields of enum payload_field, in this order):
    temperature (C), humidity (%), pressure (hPa), gas resistance (ohm, 0 if invalid):
      the BME680 measurements, signed, in hundredths (value / 100.0)
    ROSC frequency (Hz): unsigned, as measured against the XOSC at the start of the cycle
+   sequence number: unsigned, transmission attempts since boot, starting at 0
+   transmit failures: unsigned, failed transmissions since boot
+   boot count: unsigned, boots since the last reset of POWMAN (power-on,
+     brown-out, RUN pin...), 1 for the first boot
+   reset reason: unsigned, the HAD_* bits of the POWMAN CHIP_RESET register at boot
 */
 
 #include <stdio.h>
@@ -147,8 +153,27 @@
 #endif
 
 #define NB_MEASUREMENTS 4 // temperature, humidity, pressure, gas
-#define NB_FIELDS (NB_MEASUREMENTS + 1) // + ROSC frequency
+
+// Fields of the payload, 4 bytes each, in this order
+enum payload_field {
+	FIELD_TEMPERATURE, FIELD_HUMIDITY, FIELD_PRESSURE, FIELD_GAS, // NB_MEASUREMENTS
+	FIELD_ROSC_FREQ,
+	FIELD_SEQUENCE_NUMBER,
+	FIELD_TX_FAILURES,
+	FIELD_BOOT_COUNT,
+	FIELD_RESET_REASON,
+	NB_FIELDS
+};
 #define PAYLOAD_LENGTH (4 * NB_FIELDS)
+
+// Boot counter, kept in POWMAN scratch registers: they survive the resets of the
+// switched core (watchdog, glitch detector...), not those of POWMAN (power-on,
+// brown-out, RUN pin, debugger, watchdog configured to reset POWMAN).
+// pico_low_power uses SCRATCH6.
+#define BOOT_COUNT_SCRATCH 0
+#define BOOT_MAGIC_SCRATCH 1
+#define BOOT_MAGIC 0xB007C047u
+#define RESET_REASON_BITS (POWMAN_CHIP_RESET_BITS & 0xffff0000u) // HAD_* bits
 #ifndef TX_PERIOD_MS
 #define TX_PERIOD_MS 10000
 #endif
@@ -206,6 +231,16 @@ void put_le32(uint8_t* dst, uint32_t value) {
 	dst[1] = (value >> 8) & 0xFF;
 	dst[2] = (value >> 16) & 0xFF;
 	dst[3] = (value >> 24) & 0xFF;
+}
+
+// Counts this boot, and returns the number of boots since the last POWMAN reset
+uint32_t count_boot() {
+	if(powman_hw->scratch[BOOT_MAGIC_SCRATCH] != BOOT_MAGIC) {
+		powman_hw->scratch[BOOT_COUNT_SCRATCH] = 0;
+		powman_hw->scratch[BOOT_MAGIC_SCRATCH] = BOOT_MAGIC;
+	}
+	powman_hw->scratch[BOOT_COUNT_SCRATCH] += 1;
+	return powman_hw->scratch[BOOT_COUNT_SCRATCH];
 }
 
 // Configures a chip select pin as an output, deselected
@@ -275,6 +310,10 @@ int main() {
 	// stdio_init_all();
 	// sleep_ms(1000); // leave time for the USB serial to come up
 
+	// Before anything else: the cause of the reset that led to this boot
+	const uint32_t reset_reason = powman_hw->chip_reset & RESET_REASON_BITS;
+	const uint32_t boot_count = count_boot();
+
 	vreg_disable_voltage_limit();
 	powman_clear_bits(&powman_hw->bod, 0x000001f1);
 	const config target_config = {ROSC, 0, 0, 0, ROSC_MAX_DIVIDER, ROSC_MIN_RANGE, ROSC_MIN_DRIVE_STRENGTH, ROSC_MIN_DRIVE_STRENGTH, 0, VREG_VOLTAGE_0_85, true};
@@ -317,6 +356,8 @@ int main() {
 
 	uint8_t buffer[PAYLOAD_LENGTH];
 	uint32_t nb_msg_sent = 0;
+	uint32_t sequence_number = 0; // transmission attempts
+	uint32_t nb_tx_failures = 0;
 	int32_t measurements[NB_MEASUREMENTS];
 	while(1) {
 		// Goes through the XOSC to measure the ROSC frequency, in Hz
@@ -326,9 +367,14 @@ int main() {
 			continue;
 		}
 		for(int i = 0; i < NB_MEASUREMENTS; i += 1) {
-			put_le32(&buffer[4 * i], (uint32_t)measurements[i]);
+			put_le32(&buffer[4 * (FIELD_TEMPERATURE + i)], (uint32_t)measurements[i]);
 		}
-		put_le32(&buffer[4 * NB_MEASUREMENTS], rosc_freq_hz);
+		put_le32(&buffer[4 * FIELD_ROSC_FREQ], rosc_freq_hz);
+		put_le32(&buffer[4 * FIELD_SEQUENCE_NUMBER], sequence_number);
+		put_le32(&buffer[4 * FIELD_TX_FAILURES], nb_tx_failures);
+		put_le32(&buffer[4 * FIELD_BOOT_COUNT], boot_count);
+		put_le32(&buffer[4 * FIELD_RESET_REASON], reset_reason);
+		sequence_number += 1;
 
 		int16_t state = radio.transmit(buffer, PAYLOAD_LENGTH);
 		if(state == RADIOLIB_ERR_NONE) {
@@ -337,6 +383,7 @@ int main() {
 			//        measurements[0] / 100.0, measurements[1] / 100.0, measurements[2] / 100.0,
 			//        measurements[3] / 100.0, (unsigned long)rosc_freq_hz, (unsigned long)nb_msg_sent);
 		} else {
+			nb_tx_failures += 1; // reported in the next packet
 			// printf("transmit failed, code %d\n", state);
 		}
 		hal->delay(TX_PERIOD_MS);

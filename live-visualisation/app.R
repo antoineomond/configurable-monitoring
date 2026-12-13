@@ -22,7 +22,7 @@ options(shiny.usecairo = FALSE)
 
 csv_file   <- Sys.getenv("CSV_FILE")
 # The CSV has no header line: column names are fixed here.
-col_names <- c("temperature", "humidity", "pressure", "gas",
+col_names <- c("temperature", "humidity", "pressure", "gas", "rosc_freq_hz",
                "sample", "len", "rssi", "snr")
 default_x <- "sample"
 default_y <- "temperature"

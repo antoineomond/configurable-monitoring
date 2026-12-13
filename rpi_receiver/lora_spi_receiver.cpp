@@ -1,13 +1,15 @@
 /*
  LoRa receiver for a Raspberry Pi Zero W + SX1262, using RadioLib.
 
- The sender is a Pico 2 + SX1262 using the Semtech sx126x_driver. The radio
- settings mirror the ones in common.c and
- sx126x_driver/configuration/apps_configuration.h, so both ends can talk
- to each other.
+ The sender is pico_transmitter/lora_spi_transmitter.cpp (Pico 2 + SX1262).
+ Both ends must use the same radio settings below.
 
- The payload is decoded as a sequence of 4-byte little-endian uint32_t, each
- holding a temperature in hundredths of a degree (value / 100.0).
+ The payload is a sequence of 4-byte little-endian integers:
+   temperature (C), humidity (%), pressure (hPa), gas resistance (ohm, 0 if invalid):
+     the BME680 measurements, signed, in hundredths (value / 100.0)
+   ROSC frequency (Hz): unsigned
+ Each packet is printed as one CSV line, without header:
+   temperature,humidity,pressure,gas,rosc_freq_hz,msg_received,len,rssi,snr
 */
 
 #include <stdio.h>
@@ -87,6 +89,10 @@
 #ifndef MAX_PAYLOAD_LENGTH
 #define MAX_PAYLOAD_LENGTH 255
 #endif
+#define NB_MEASUREMENTS 4 // temperature, humidity, pressure, gas
+#define NB_FIELDS (NB_MEASUREMENTS + 1) // + ROSC frequency
+#define PAYLOAD_LENGTH (4 * NB_FIELDS)
+
 #ifndef POLL_PERIOD_MS
 #define POLL_PERIOD_MS 10
 #endif
@@ -107,6 +113,11 @@ SX1262 radio = new Module(hal, LORA_NSS_PIN, LORA_DIO1_PIN, LORA_RESET_PIN, LORA
 volatile bool received_msg = false;
 void dio1_callback(void) {
 	received_msg = true;
+}
+
+// Little-endian, as written by the sender
+uint32_t get_le32(const uint8_t* src) {
+	return src[0] | (src[1] << 8) | (src[2] << 16) | ((uint32_t)src[3] << 24);
 }
 
 int main() {
@@ -144,7 +155,6 @@ int main() {
 
 	uint8_t buffer[MAX_PAYLOAD_LENGTH];
 	uint32_t nb_msg_received = 0;
-	uint32_t temperature;
 	while(1) {
 		if(received_msg) {
 			received_msg = false;
@@ -152,13 +162,17 @@ int main() {
 			int16_t state = radio.readData(buffer, len);
 			if(state == RADIOLIB_ERR_NONE) {
 				nb_msg_received += 1;
-				// Little-endian, as written by the sender
-				for(size_t i = 0; i + 4 <= len; i += 4) {
-					temperature = buffer[i] | (buffer[i + 1] << 8) | (buffer[i + 2] << 16) | ((uint32_t)buffer[i + 3] << 24);
-					printf("%.2f,", (int32_t)temperature / 100.0);
+				if(len != PAYLOAD_LENGTH) {
+					// e.g. an older sender or a corrupted packet (the CRC is disabled)
+					fprintf(stderr, "unexpected payload length %zu, expected %d\n", len, PAYLOAD_LENGTH);
+				} else {
+					for(int i = 0; i < NB_MEASUREMENTS; i += 1) {
+						printf("%.2f,", (int32_t)get_le32(&buffer[4 * i]) / 100.0);
+					}
+					printf("%" PRIu32 ",", get_le32(&buffer[4 * NB_MEASUREMENTS]));
+					printf("%" PRIu32 ",len=%zu,rssi=%.1f,snr=%.1f\n",
+					       nb_msg_received, len, radio.getRSSI(), radio.getSNR());
 				}
-				printf("%" PRIu32 ",len=%zu,rssi=%.1f,snr=%.1f\n",
-				       nb_msg_received, len, radio.getRSSI(), radio.getSNR());
 			} else {
 				fprintf(stderr, "readData failed, code %d\n", state);
 			}

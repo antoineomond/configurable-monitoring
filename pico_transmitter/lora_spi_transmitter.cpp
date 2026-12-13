@@ -6,9 +6,10 @@
  The receiver is rpi_receiver/lora_spi_receiver.cpp (Pi Zero W). Both ends
  must use the same radio settings below.
 
- The payload holds the BME680 measurements as a sequence of 4-byte little-endian
- integers, all in hundredths, which is what the receiver decodes (value / 100.0):
-   temperature (C), humidity (%), pressure (hPa), gas resistance (ohm, 0 if invalid)
+ The payload is a sequence of 4-byte little-endian integers, decoded by the receiver:
+   temperature (C), humidity (%), pressure (hPa), gas resistance (ohm, 0 if invalid):
+     the BME680 measurements, signed, in hundredths (value / 100.0)
+   ROSC frequency (Hz): unsigned, as measured against the XOSC at the start of the cycle
 */
 
 #include <stdio.h>
@@ -146,7 +147,8 @@
 #endif
 
 #define NB_MEASUREMENTS 4 // temperature, humidity, pressure, gas
-#define PAYLOAD_LENGTH (4 * NB_MEASUREMENTS)
+#define NB_FIELDS (NB_MEASUREMENTS + 1) // + ROSC frequency
+#define PAYLOAD_LENGTH (4 * NB_FIELDS)
 #ifndef TX_PERIOD_MS
 #define TX_PERIOD_MS 10000
 #endif
@@ -196,6 +198,14 @@ int8_t bme_spi_write(uint8_t reg_addr, const uint8_t* data, uint32_t len, void* 
 
 void bme_delay_us(uint32_t period, void* intf_ptr) {
 	sleep_us(period);
+}
+
+// Little-endian, as decoded by the receiver
+void put_le32(uint8_t* dst, uint32_t value) {
+	dst[0] = value & 0xFF;
+	dst[1] = (value >> 8) & 0xFF;
+	dst[2] = (value >> 16) & 0xFF;
+	dst[3] = (value >> 24) & 0xFF;
 }
 
 // Configures a chip select pin as an output, deselected
@@ -309,24 +319,23 @@ int main() {
 	uint32_t nb_msg_sent = 0;
 	int32_t measurements[NB_MEASUREMENTS];
 	while(1) {
+		// Goes through the XOSC to measure the ROSC frequency, in Hz
+		uint32_t rosc_freq_hz = switch_configuration_from_parameter(&target_config);
 		if(read_bme_measurements(measurements) != BME68X_OK) {
 			hal->delay(TX_PERIOD_MS);
 			continue;
 		}
-		// Little-endian, as decoded by the receiver
 		for(int i = 0; i < NB_MEASUREMENTS; i += 1) {
-			buffer[4 * i]     = measurements[i] & 0xFF;
-			buffer[4 * i + 1] = (measurements[i] >> 8) & 0xFF;
-			buffer[4 * i + 2] = (measurements[i] >> 16) & 0xFF;
-			buffer[4 * i + 3] = (measurements[i] >> 24) & 0xFF;
+			put_le32(&buffer[4 * i], (uint32_t)measurements[i]);
 		}
+		put_le32(&buffer[4 * NB_MEASUREMENTS], rosc_freq_hz);
 
 		int16_t state = radio.transmit(buffer, PAYLOAD_LENGTH);
 		if(state == RADIOLIB_ERR_NONE) {
 			nb_msg_sent += 1;
-			// printf("sent %.2f C, %.2f %%, %.2f hPa, %.2f ohm, msg_sent: %lu\n",
+			// printf("sent %.2f C, %.2f %%, %.2f hPa, %.2f ohm, %lu Hz, msg_sent: %lu\n",
 			//        measurements[0] / 100.0, measurements[1] / 100.0, measurements[2] / 100.0,
-			//        measurements[3] / 100.0, (unsigned long)nb_msg_sent);
+			//        measurements[3] / 100.0, (unsigned long)rosc_freq_hz, (unsigned long)nb_msg_sent);
 		} else {
 			// printf("transmit failed, code %d\n", state);
 		}
